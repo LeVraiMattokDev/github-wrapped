@@ -526,3 +526,5 @@ body { transition: background-color 0.5s ease; }
 @keyframes drift-a { to { transform: translate(18vmax, 12vmax) scale(1.15); } }
 @keyframes drift-b { to { transform: translate(-16vmax, -14vmax) scale(1.1); } }
 @keyframes drift-c { to { transform: translate(-22vmax, 10vmax) scale(0.85); } }
+
+img.avatar { display: block; object-fit: cover; background: var(--fg); }

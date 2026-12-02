@@ -1,55 +1,153 @@
-// Récupère l'activité GitHub publique de LeVraiMattokDev pour l'année en cours
-// et écrit un JSON statique dans src/data/wrapped.json.
+// Fetches the GitHub activity of the authenticated user (the "viewer"),
+// public AND private when the token allows it, and writes src/data/wrapped.json.
 //
-// Token : GITHUB_TOKEN, sinon `gh auth token`. Il ne sert qu'au quota.
-// Tout ce qui vient d'un repo privé est filtré, même si le token y a accès.
+// Token: GITHUB_TOKEN (from the environment or .env), otherwise `gh auth token`.
+// The token is only used here, in Node. It is never written to disk or sent to the browser.
+// src/data/wrapped.json is gitignored: it can contain private repo names and stats.
+//
+// Year: WRAPPED_YEAR=2025 (defaults to the current year).
 
 import { execSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-const LOGIN = "LeVraiMattokDev";
-const YEAR = 2026;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const OUT = new URL("../src/data/wrapped.json", import.meta.url);
+const API = "https://api.github.com/graphql";
 
-function getToken() {
-  if (process.env.GITHUB_TOKEN) return process.env.GITHUB_TOKEN;
+class UserError extends Error {}
+
+function fail(message) {
+  throw new UserError(message);
+}
+
+process.on("uncaughtException", (err) => {
+  if (err instanceof UserError) {
+    console.error(`\n✖ ${err.message}\n`);
+  } else {
+    console.error("\n✖ Unexpected error while fetching your GitHub data:\n", err);
+  }
+  process.exit(1);
+});
+
+// ---------- Config ----------
+
+if (existsSync(`${ROOT}.env`)) {
   try {
-    return execSync("gh auth token", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-  } catch {
-    throw new Error("Pas de token : définis GITHUB_TOKEN ou connecte-toi avec `gh auth login`.");
+    process.loadEnvFile(`${ROOT}.env`);
+  } catch (err) {
+    fail(`Could not read .env: ${err.message}`);
   }
 }
 
-const token = getToken();
-
-async function gql(query, variables = {}) {
-  const res = await fetch("https://api.github.com/graphql", {
-    method: "POST",
-    headers: { Authorization: `bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ query, variables }),
-  });
-  const json = await res.json();
-  if (!res.ok || json.errors) throw new Error(JSON.stringify(json.errors ?? json));
-  return json.data;
+function getToken() {
+  const fromEnv = process.env.GITHUB_TOKEN?.trim();
+  if (fromEnv) return { token: fromEnv, source: "GITHUB_TOKEN" };
+  try {
+    const t = execSync("gh auth token", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    if (t) return { token: t, source: "gh auth token" };
+  } catch {
+    // gh not installed or not logged in
+  }
+  fail(
+    "No GitHub token found.\n" +
+      "  Either copy .env.example to .env and set GITHUB_TOKEN (scopes: read:user, repo),\n" +
+      "  or install the GitHub CLI and run `gh auth login`.",
+  );
 }
 
 const now = new Date();
+const currentYear = now.getUTCFullYear();
+const YEAR = process.env.WRAPPED_YEAR ? Number(process.env.WRAPPED_YEAR) : currentYear;
+if (!Number.isInteger(YEAR) || YEAR < 2008 || YEAR > currentYear) {
+  fail(`WRAPPED_YEAR must be a year between 2008 and ${currentYear} (got "${process.env.WRAPPED_YEAR}").`);
+}
+
 const yearStart = new Date(Date.UTC(YEAR, 0, 1));
 const yearEnd = new Date(Date.UTC(YEAR + 1, 0, 1) - 1000);
-const rangeEnd = now < yearEnd ? now : yearEnd;
+const partial = now < yearEnd;
+const rangeEnd = partial ? now : yearEnd;
+const inYear = (iso) => {
+  const d = new Date(iso);
+  return d >= yearStart && d <= rangeEnd;
+};
 
-// Une requête par mois : un repo a au plus 31 jours de contributions par mois,
-// donc on reste sous la limite de 100 noeuds sans pagination imbriquée.
-const MONTH_QUERY = `
-query($login: String!, $from: DateTime!, $to: DateTime!) {
-  user(login: $login) {
+// ---------- GraphQL ----------
+
+const { token, source } = getToken();
+let scopes = null; // null = header absent (fine-grained token or GitHub App)
+
+async function gql(query, variables = {}) {
+  let res;
+  try {
+    res = await fetch(API, {
+      method: "POST",
+      headers: {
+        Authorization: `bearer ${token}`,
+        "Content-Type": "application/json",
+        "User-Agent": "github-wrapped-local",
+      },
+      body: JSON.stringify({ query, variables }),
+    });
+  } catch (err) {
+    fail(`Could not reach the GitHub API (${err.cause?.code ?? err.message}). Check your connection.`);
+  }
+
+  const scopeHeader = res.headers.get("x-oauth-scopes");
+  if (scopeHeader !== null) scopes = scopeHeader.split(",").map((s) => s.trim()).filter(Boolean);
+
+  const remaining = res.headers.get("x-ratelimit-remaining");
+  const reset = res.headers.get("x-ratelimit-reset");
+  const resetAt = reset ? new Date(Number(reset) * 1000).toLocaleTimeString() : "later";
+
+  if (res.status === 401) {
+    fail(`GitHub rejected the token from ${source} (401). It is invalid, expired or revoked. Create a new one and try again.`);
+  }
+  if (res.status === 429 || (res.status === 403 && remaining === "0")) {
+    fail(`GitHub rate limit reached. Try again after ${resetAt}.`);
+  }
+  if (res.status === 403) {
+    fail(`GitHub refused the request (403). The token from ${source} probably lacks permissions (needed: read:user, repo).`);
+  }
+
+  let json;
+  try {
+    json = await res.json();
+  } catch {
+    fail(`Unexpected response from GitHub (HTTP ${res.status}).`);
+  }
+  if (!res.ok) fail(`GitHub API error (HTTP ${res.status}): ${json?.message ?? "unknown error"}`);
+
+  if (json.errors?.length) {
+    const types = json.errors.map((e) => e.type);
+    if (types.includes("RATE_LIMITED")) fail(`GitHub rate limit reached. Try again after ${resetAt}.`);
+    if (types.includes("INSUFFICIENT_SCOPES")) {
+      fail(`The token from ${source} is missing scopes. Needed: read:user and repo (repo is for private data).`);
+    }
+    fail(`GitHub API error: ${json.errors.map((e) => e.message).join("; ")}`);
+  }
+  return json.data;
+}
+
+// ---------- Queries ----------
+
+const CONTRIB_QUERY = `
+query($from: DateTime!, $to: DateTime!) {
+  viewer {
+    login name avatarUrl url
     contributionsCollection(from: $from, to: $to) {
-      commitContributionsByRepository(maxRepositories: 100) {
-        repository { nameWithOwner url isPrivate primaryLanguage { name color } }
-        contributions(first: 100) { totalCount nodes { occurredAt commitCount } }
+      totalCommitContributions
+      totalPullRequestContributions
+      totalPullRequestReviewContributions
+      totalIssueContributions
+      totalRepositoryContributions
+      restrictedContributionsCount
+      contributionCalendar {
+        totalContributions
+        weeks { contributionDays { date contributionCount } }
       }
-      pullRequestContributionsByRepository(maxRepositories: 100) {
-        repository { isPrivate }
+      commitContributionsByRepository(maxRepositories: 100) {
+        repository { name nameWithOwner isPrivate owner { login } primaryLanguage { name color } }
         contributions { totalCount }
       }
     }
@@ -57,15 +155,14 @@ query($login: String!, $from: DateTime!, $to: DateTime!) {
 }`;
 
 const REPOS_QUERY = `
-query($login: String!, $after: String) {
-  user(login: $login) {
-    login name avatarUrl url createdAt
-    repositories(first: 100, after: $after, ownerAffiliations: OWNER, privacy: PUBLIC) {
+query($after: String) {
+  viewer {
+    repositories(first: 100, after: $after, ownerAffiliations: OWNER, orderBy: { field: CREATED_AT, direction: DESC }) {
       pageInfo { hasNextPage endCursor }
       nodes {
-        name nameWithOwner url isPrivate isFork createdAt
+        id name isPrivate isFork createdAt stargazerCount
         stargazers(first: 100, orderBy: { field: STARRED_AT, direction: DESC }) {
-          totalCount
+          pageInfo { hasNextPage endCursor }
           edges { starredAt node { login } }
         }
       }
@@ -73,108 +170,79 @@ query($login: String!, $after: String) {
   }
 }`;
 
-const dayCommits = new Map(); // "YYYY-MM-DD" -> commits
-const repoCommits = new Map(); // nameWithOwner -> { commits, url, language, color }
-let pullRequests = 0;
-
-for (let m = 0; m < 12; m++) {
-  const from = new Date(Date.UTC(YEAR, m, 1));
-  if (from > rangeEnd) break;
-  const monthEnd = new Date(Date.UTC(YEAR, m + 1, 1) - 1000);
-  const to = monthEnd < rangeEnd ? monthEnd : rangeEnd;
-  const data = await gql(MONTH_QUERY, { login: LOGIN, from: from.toISOString(), to: to.toISOString() });
-  const cc = data.user.contributionsCollection;
-
-  for (const { repository: repo, contributions } of cc.commitContributionsByRepository) {
-    if (repo.isPrivate) continue;
-    // totalCount compte les commits, les noeuds sont groupés par jour
-    const counted = contributions.nodes.reduce((s, n) => s + n.commitCount, 0);
-    if (counted !== contributions.totalCount) {
-      throw new Error(`Pagination inattendue pour ${repo.nameWithOwner}`);
+const STARS_QUERY = `
+query($id: ID!, $after: String) {
+  node(id: $id) {
+    ... on Repository {
+      stargazers(first: 100, after: $after, orderBy: { field: STARRED_AT, direction: DESC }) {
+        pageInfo { hasNextPage endCursor }
+        edges { starredAt node { login } }
+      }
     }
-    const entry = repoCommits.get(repo.nameWithOwner) ?? {
-      name: repo.nameWithOwner,
-      url: repo.url,
-      language: repo.primaryLanguage?.name ?? null,
-      color: repo.primaryLanguage?.color ?? null,
-      commits: 0,
-    };
-    for (const node of contributions.nodes) {
-      const day = node.occurredAt.slice(0, 10);
-      dayCommits.set(day, (dayCommits.get(day) ?? 0) + node.commitCount);
-      entry.commits += node.commitCount;
-    }
-    repoCommits.set(repo.nameWithOwner, entry);
   }
-  for (const { repository, contributions } of cc.pullRequestContributionsByRepository) {
-    if (!repository.isPrivate) pullRequests += contributions.totalCount;
-  }
-}
+}`;
 
-// Repos publics du compte
-let user;
-const repos = [];
-let after = null;
-do {
-  const data = await gql(REPOS_QUERY, { login: LOGIN, after });
-  user = data.user;
-  repos.push(...data.user.repositories.nodes.filter((r) => !r.isPrivate));
-  after = data.user.repositories.pageInfo.hasNextPage ? data.user.repositories.pageInfo.endCursor : null;
-} while (after);
+// ---------- Contributions ----------
 
-const inYear = (iso) => {
-  const d = new Date(iso);
-  return d >= yearStart && d <= rangeEnd;
-};
+const cdata = await gql(CONTRIB_QUERY, { from: yearStart.toISOString(), to: rangeEnd.toISOString() });
+const viewer = cdata.viewer;
+const cc = viewer.contributionsCollection;
+const LOGIN = viewer.login;
 
-// Étoiles reçues cette année sur ses repos publics (hors étoiles qu'il s'est mis lui-même)
-let starsThisYear = 0;
-const starsByRepo = [];
-for (const r of repos) {
-  if (r.stargazers.totalCount > r.stargazers.edges.length) {
-    throw new Error(`Plus de 100 étoiles sur ${r.name}, pagination à ajouter`);
-  }
-  const n = r.stargazers.edges.filter((e) => inYear(e.starredAt) && e.node.login !== LOGIN).length;
-  starsThisYear += n;
-  if (n > 0) starsByRepo.push({ name: r.name, url: r.url, stars: n });
-}
-starsByRepo.sort((a, b) => b.stars - a.stars);
+const hasRepoScope = scopes === null ? null : scopes.includes("repo");
 
-const newRepos = repos
-  .filter((r) => inYear(r.createdAt))
-  .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-  .map((r) => ({ name: r.name, url: r.url, createdAt: r.createdAt, isFork: r.isFork }));
-
-// Commits
-const days = [...dayCommits.entries()].sort(([a], [b]) => a.localeCompare(b));
-const totalCommits = days.reduce((s, [, c]) => s + c, 0);
+// Calendar: every contribution type, private included when the token can see it.
+const lastDay = rangeEnd.toISOString().slice(0, 10);
+const days = cc.contributionCalendar.weeks
+  .flatMap((w) => w.contributionDays)
+  .filter((d) => d.date >= `${YEAR}-01-01` && d.date <= lastDay)
+  .sort((a, b) => a.date.localeCompare(b.date));
 
 const byMonth = Array.from({ length: 12 }, () => 0);
-for (const [day, c] of days) byMonth[Number(day.slice(5, 7)) - 1] += c;
+for (const d of days) byMonth[Number(d.date.slice(5, 7)) - 1] += d.contributionCount;
 const monthsElapsed = rangeEnd.getUTCMonth() + 1;
-const busiestMonthIndex = byMonth.slice(0, monthsElapsed).reduce((best, c, i, arr) => (c > arr[best] ? i : best), 0);
 
-const busiestDay = days.reduce((best, d) => (!best || d[1] > best[1] ? d : best), null);
-
-// Plus longue série de jours consécutifs (UTC) avec au moins un commit public
-let longest = { length: 0, start: null, end: null };
-let cur = { length: 0, start: null, end: null };
-let prev = null;
-for (const [day] of days) {
-  const t = Date.parse(day + "T00:00:00Z");
-  if (prev !== null && t - prev === 86400000) {
-    cur.length += 1;
-    cur.end = day;
-  } else {
-    cur = { length: 1, start: day, end: day };
-  }
-  if (cur.length > longest.length) longest = { ...cur };
-  prev = t;
+let busiestMonth = null;
+for (let i = 0; i < monthsElapsed; i++) {
+  if (byMonth[i] > 0 && (!busiestMonth || byMonth[i] > busiestMonth.count)) busiestMonth = { index: i, count: byMonth[i] };
 }
 
-// Langages : commits de l'année, rangés selon le langage principal du repo
+let busiestDay = null;
+for (const d of days) {
+  if (d.contributionCount > 0 && (!busiestDay || d.contributionCount > busiestDay.count)) {
+    busiestDay = { date: d.date, count: d.contributionCount };
+  }
+}
+
+// Longest run of consecutive calendar days with at least one contribution
+let longest = { length: 0, start: null, end: null };
+let cur = null;
+for (const d of days) {
+  if (d.contributionCount > 0) {
+    cur = cur ? { ...cur, length: cur.length + 1, end: d.date } : { length: 1, start: d.date, end: d.date };
+    if (cur.length > longest.length) longest = cur;
+  } else {
+    cur = null;
+  }
+}
+
+const activeDays = days.filter((d) => d.contributionCount > 0).length;
+
+// Commits per repo (up to 100 repos, GitHub's limit)
+const repoCommits = cc.commitContributionsByRepository
+  .map(({ repository: r, contributions }) => ({
+    name: r.owner.login === LOGIN ? r.name : r.nameWithOwner,
+    isPrivate: r.isPrivate,
+    language: r.primaryLanguage?.name ?? null,
+    color: r.primaryLanguage?.color ?? null,
+    commits: contributions.totalCount,
+  }))
+  .filter((r) => r.commits > 0)
+  .sort((a, b) => b.commits - a.commits);
+
+// Languages: each commit counts for its repo's primary language
 const langMap = new Map();
-for (const r of repoCommits.values()) {
+for (const r of repoCommits) {
   const key = r.language ?? "Autre";
   const e = langMap.get(key) ?? { name: key, color: r.color ?? "#888888", commits: 0, repos: 0 };
   e.commits += r.commits;
@@ -183,24 +251,71 @@ for (const r of repoCommits.values()) {
 }
 const languages = [...langMap.values()].sort((a, b) => b.commits - a.commits);
 
-const topRepos = [...repoCommits.values()].sort((a, b) => b.commits - a.commits);
+// ---------- Repos, new repos, stars ----------
+
+const repos = [];
+let after = null;
+do {
+  const data = await gql(REPOS_QUERY, { after });
+  const page = data.viewer.repositories;
+  repos.push(...page.nodes);
+  after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+} while (after);
+
+const newRepos = repos
+  .filter((r) => inYear(r.createdAt))
+  .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  .map((r) => ({ name: r.name, createdAt: r.createdAt, isFork: r.isFork, isPrivate: r.isPrivate }));
+
+// Stars received during the year, by starredAt date, excluding self-stars.
+// Stargazers are sorted newest first, so we stop paging once we pass the start of the year.
+let starsThisYear = 0;
+const starsByRepo = [];
+for (const r of repos) {
+  if (r.stargazerCount === 0) continue;
+  let conn = r.stargazers;
+  let n = 0;
+  for (;;) {
+    const edges = conn.edges;
+    n += edges.filter((e) => inYear(e.starredAt) && e.node?.login !== LOGIN).length;
+    const oldest = edges.at(-1);
+    if (!conn.pageInfo.hasNextPage || !oldest || new Date(oldest.starredAt) < yearStart) break;
+    const data = await gql(STARS_QUERY, { id: r.id, after: conn.pageInfo.endCursor });
+    conn = data.node.stargazers;
+  }
+  if (n > 0) {
+    starsThisYear += n;
+    starsByRepo.push({ name: r.name, isPrivate: r.isPrivate, stars: n });
+  }
+}
+starsByRepo.sort((a, b) => b.stars - a.stars);
+
+// ---------- Output ----------
 
 const out = {
+  demo: false,
   generatedAt: now.toISOString(),
   year: YEAR,
+  partial,
   range: { from: yearStart.toISOString(), to: rangeEnd.toISOString() },
-  user: { login: user.login, name: user.name, url: user.url, avatarUrl: user.avatarUrl, createdAt: user.createdAt },
-  commits: {
-    total: totalCommits,
-    activeDays: days.length,
-    reposTouched: repoCommits.size,
-    pullRequests,
+  user: { login: LOGIN, name: viewer.name || null, url: viewer.url, avatarUrl: viewer.avatarUrl },
+  access: { privateRepos: hasRepoScope },
+  contributions: {
+    total: cc.contributionCalendar.totalContributions,
+    commits: cc.totalCommitContributions,
+    pullRequests: cc.totalPullRequestContributions,
+    reviews: cc.totalPullRequestReviewContributions,
+    issues: cc.totalIssueContributions,
+    reposCreated: cc.totalRepositoryContributions,
+    restricted: cc.restrictedContributionsCount,
+    activeDays,
     byMonth,
-    busiestMonth: { index: busiestMonthIndex, commits: byMonth[busiestMonthIndex] },
-    busiestDay: busiestDay && { date: busiestDay[0], commits: busiestDay[1] },
+    busiestMonth,
+    busiestDay,
     longestStreak: longest,
   },
-  topRepos: topRepos.slice(0, 5),
+  reposTouched: repoCommits.length,
+  topRepos: repoCommits.slice(0, 5),
   languages,
   stars: { thisYear: starsThisYear, byRepo: starsByRepo.slice(0, 5) },
   newRepos,
@@ -208,7 +323,22 @@ const out = {
 
 mkdirSync(new URL("../src/data/", import.meta.url), { recursive: true });
 writeFileSync(OUT, JSON.stringify(out, null, 2) + "\n");
-console.log(
-  `OK : ${totalCommits} commits publics, ${days.length} jours actifs, ${repoCommits.size} repos, ` +
-    `${starsThisYear} étoiles, ${newRepos.length} nouveaux repos, série ${longest.length} j.`,
-);
+
+if (hasRepoScope === false) {
+  console.warn(
+    "Warning: the token has no `repo` scope, so private repositories are not included.\n" +
+      "  Add the `repo` scope (classic token) or run `gh auth refresh -s repo` to include them.",
+  );
+} else if (hasRepoScope === null) {
+  console.warn(
+    "Note: could not read the token scopes (fine-grained token?). Private data is included only for\n" +
+      "  the repositories the token can read.",
+  );
+}
+if (cc.restrictedContributionsCount > 0) {
+  console.warn(
+    `Note: ${cc.restrictedContributionsCount} contributions are private and not detailed by GitHub for this token ` +
+      "(counted in the calendar, not per repo).",
+  );
+}
+console.log(`Wrapped ${YEAR} ready for ${LOGIN} (token from ${source}). Data written to src/data/wrapped.json.`);

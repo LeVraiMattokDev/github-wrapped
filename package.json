@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "wrapped": "node scripts/fetch-data.mjs && vite --open",
     "fetch-data": "node scripts/fetch-data.mjs",
     "dev": "vite",
     "build": "vite build",
@@ -15,5 +16,8 @@
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0"
+  },
+  "engines": {
+    "node": ">=20.12"
   }
 }

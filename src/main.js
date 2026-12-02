@@ -1,7 +1,9 @@
 import "@fontsource-variable/bricolage-grotesque/opsz.css";
 import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/700.css";
-import data from "./data/wrapped.json";
+// Alias défini dans vite.config.js : src/data/wrapped.json si `npm run wrapped`
+// a tourné, sinon src/data/example.json (données de démo).
+import data from "wrapped-data";
 import "./style.css";
 
 const NBSP = " ";
@@ -13,25 +15,37 @@ const MONTHS_SHORT = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"
 
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-const fmt = (n) => n.toLocaleString("fr-CH").replace(/[’']/g, NBSP);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const repoShort = (full) => full.replace(`${data.user.login}/`, "");
+const num = (n) => (Number.isFinite(n) ? n : 0);
+const fmt = (n) => num(n).toLocaleString("fr-CH").replace(/[’']/g, NBSP);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const dayLabel = (iso) => {
   const [, m, d] = iso.split("-").map(Number);
   return `${d === 1 ? "1er" : d}${NBSP}${MONTHS[m - 1]}`;
 };
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const plural = (n, one, many) => (n > 1 ? many : one);
-const asOf = dayLabel(data.range.to.slice(0, 10));
+
+const user = data.user ?? {};
+const loginRaw = user.login || "toi";
+const login = esc(loginRaw);
+const firstName = esc((user.name || loginRaw).trim().split(/\s+/)[0]);
+const year = num(data.year) || new Date().getFullYear();
+const partial = Boolean(data.partial);
+const asOf = data.range?.to ? dayLabel(data.range.to.slice(0, 10)) : "";
+const period = partial && asOf ? `en ${year}, jusqu’au ${asOf}` : `en ${year}`;
+const lastMonth = data.range?.to ? new Date(data.range.to).getUTCMonth() : 11;
+
+const c = data.contributions ?? {};
+const languages = (data.languages ?? []).filter((l) => num(l.commits) > 0);
+const topRepos = (data.topRepos ?? []).filter((r) => num(r.commits) > 0);
+const newRepos = data.newRepos ?? [];
+const stars = data.stars ?? { thisYear: 0, byRepo: [] };
+const privateAccess = data.access?.privateRepos;
 
 // Gros chiffre animé. Le span animé est masqué aux lecteurs d'écran,
 // qui lisent la valeur finale dans le span .sr-only.
 const big = (n, suffix = "") =>
-  `<p class="big"><span aria-hidden="true"><span data-count="${n}">${fmt(n)}</span>${suffix}</span><span class="sr-only">${fmt(n)}${suffix}</span></p>`;
-
-const c = data.commits;
-const lastMonth = new Date(data.range.to).getUTCMonth();
-const login = esc(data.user.login);
+  `<p class="big"><span aria-hidden="true"><span data-count="${num(n)}">${fmt(n)}</span>${suffix}</span><span class="sr-only">${fmt(n)}${suffix}</span></p>`;
 
 // Chaque slide n'existe que si la donnée existe vraiment.
 // deco : grand mot décoratif qui défile derrière le contenu.
@@ -39,46 +53,77 @@ const slides = [];
 
 slides.push({
   theme: "intro",
-  deco: String(data.year),
+  deco: String(year),
   label: "Intro",
   html: `
-    <p class="kicker">GitHub ${data.year}</p>
-    <h1 class="title">Salut, moi c’est Mathys.</h1>
+    <p class="kicker">GitHub ${year}</p>
+    <h1 class="title">Salut, moi c’est ${firstName}.</h1>
     <p class="handle"><span class="mono">${login}</span></p>
-    <p class="lead">Voilà mon année ${data.year} sur GitHub, en chiffres, jusqu’au ${asOf}.</p>
+    <p class="lead">Voilà mon année sur GitHub, ${period}.</p>
+    ${
+      data.demo
+        ? `<p class="sub demo-note">Ce sont des données d’exemple. Lance <span class="mono">npm run wrapped</span> pour voir les tiennes.</p>`
+        : ""
+    }
     <p class="hint"><span class="hint-touch">Tape pour avancer</span><span class="hint-keys">Espace ou flèche droite pour avancer</span></p>`,
 });
 
-if (c.total > 0) {
+if (num(c.total) === 0) {
   slides.push({
     theme: "commits",
-    deco: "commits",
-    label: "Commits",
+    deco: "0",
+    label: "Contributions",
     html: `
-      <p class="kicker">Commits</p>
-      ${big(c.total)}
-      <p class="lead">commits publics en ${data.year}.</p>
-      <ul class="facts">
-        <li><strong>${fmt(c.activeDays)}</strong> jours actifs</li>
-        <li><strong>${fmt(c.reposTouched)}</strong> repos</li>
-        ${c.pullRequests > 0 ? `<li><strong>${fmt(c.pullRequests)}</strong> pull requests</li>` : ""}
-      </ul>`,
+      <p class="kicker">Contributions</p>
+      ${big(0)}
+      <p class="lead">contribution ${period}.</p>
+      <p class="sub">GitHub n’a rien compté sur la période. Essaie une autre année avec <span class="mono">WRAPPED_YEAR</span>.</p>`,
+  });
+} else {
+  const facts = [
+    [c.activeDays, "jour actif", "jours actifs"],
+    [c.pullRequests, "pull request", "pull requests"],
+    [c.reviews, "review", "reviews"],
+    [c.issues, "issue", "issues"],
+  ]
+    .filter(([n]) => num(n) > 0)
+    .map(([n, one, many]) => `<li><strong>${fmt(n)}</strong> ${plural(n, one, many)}</li>`)
+    .join("");
+  const scope =
+    privateAccess === false ? "Repos publics seulement." : privateAccess ? "Repos privés compris." : "";
+  const restricted =
+    num(c.restricted) > 0
+      ? ` Plus ${fmt(c.restricted)} ${plural(c.restricted, "contribution privée", "contributions privées")} que GitHub ne détaille pas.`
+      : "";
+  const hasCommits = num(c.commits) > 0;
+  slides.push({
+    theme: "commits",
+    deco: hasCommits ? "commits" : "contrib",
+    label: hasCommits ? "Commits" : "Contributions",
+    html: `
+      <p class="kicker">${hasCommits ? "Commits" : "Contributions"}</p>
+      ${big(hasCommits ? c.commits : c.total)}
+      <p class="lead">${hasCommits ? plural(c.commits, "commit", "commits") : plural(c.total, "contribution", "contributions")} ${period}.</p>
+      ${facts ? `<ul class="facts">${facts}</ul>` : ""}
+      ${scope || restricted ? `<p class="note">${(scope + restricted).trim()}</p>` : ""}`,
   });
 }
 
-if (c.busiestMonth.commits > 0) {
-  const max = Math.max(...c.byMonth);
-  const bars = c.byMonth
+if (c.busiestMonth && num(c.busiestMonth.count) > 0) {
+  const byMonth = (c.byMonth ?? []).map(num);
+  const max = Math.max(1, ...byMonth);
+  const bm = c.busiestMonth;
+  const bars = byMonth
     .slice(0, lastMonth + 1)
     .map(
       (v, i) => `
-      <div class="bar${i === c.busiestMonth.index ? " is-top" : ""}" style="--h:${max ? (v / max) * 100 : 0}%;--i:${i}">
-        <span class="bar-track"><span class="bar-fill"></span>${i === c.busiestMonth.index ? `<b>${fmt(v)}</b>` : ""}</span>
+      <div class="bar${i === bm.index ? " is-top" : ""}" style="--h:${(v / max) * 100}%;--i:${i}">
+        <span class="bar-track"><span class="bar-fill"></span>${i === bm.index ? `<b>${fmt(v)}</b>` : ""}</span>
         <span class="bar-label">${MONTHS_SHORT[i]}</span>
       </div>`,
     )
     .join("");
-  const m = MONTHS[c.busiestMonth.index];
+  const m = MONTHS[bm.index];
   slides.push({
     theme: "month",
     deco: m,
@@ -86,19 +131,19 @@ if (c.busiestMonth.commits > 0) {
     html: `
       <p class="kicker">Mois le plus chargé</p>
       <h2 class="title title-xl">${cap(m)}</h2>
-      <p class="lead">${fmt(c.busiestMonth.commits)} commits, mon plus gros mois.</p>
-      <div class="bars" role="img" aria-label="Commits par mois en ${data.year}, pic en ${m}">${bars}</div>
+      <p class="lead">${fmt(bm.count)} ${plural(bm.count, "contribution", "contributions")}, mon plus gros mois.</p>
+      <div class="bars" role="img" aria-label="Contributions par mois en ${year}, pic en ${m}">${bars}</div>
       ${
         c.busiestDay
-          ? `<p class="sub">Le plus gros jour, c’était le ${dayLabel(c.busiestDay.date)}, avec ${fmt(c.busiestDay.commits)} commits.</p>`
+          ? `<p class="sub">Le plus gros jour, c’était le ${dayLabel(c.busiestDay.date)}, avec ${fmt(c.busiestDay.count)} ${plural(c.busiestDay.count, "contribution", "contributions")}.</p>`
           : ""
       }`,
   });
 }
 
-if (c.longestStreak.length > 1) {
+if (num(c.longestStreak?.length) > 1) {
   const s = c.longestStreak;
-  const dots = Array.from({ length: s.length }, (_, i) => `<i style="--i:${i}"></i>`).join("");
+  const dots = Array.from({ length: Math.min(s.length, 120) }, (_, i) => `<i style="--i:${Math.min(i, 60)}"></i>`).join("");
   slides.push({
     theme: "streak",
     deco: "série",
@@ -106,27 +151,26 @@ if (c.longestStreak.length > 1) {
     html: `
       <p class="kicker">Plus longue série</p>
       ${big(s.length, `<small>${NBSP}jours</small>`)}
-      <p class="lead">d’affilée, avec au moins un commit par jour.</p>
+      <p class="lead">d’affilée, avec au moins une contribution par jour.</p>
       <div class="dots" aria-hidden="true">${dots}</div>
       <p class="sub">Du ${dayLabel(s.start)} au ${dayLabel(s.end)}.</p>`,
   });
 }
 
-if (data.languages.length > 0) {
-  const total = data.languages.reduce((sum, l) => sum + l.commits, 0);
-  const top = data.languages[0];
-  const topPct = Math.round((top.commits / total) * 100);
-  const rows = data.languages
+if (languages.length > 0) {
+  const total = languages.reduce((sum, l) => sum + num(l.commits), 0);
+  const top = languages[0];
+  const pctOf = (n) => Math.round((num(n) / total) * 100);
+  const rows = languages
     .slice(0, 5)
-    .map((l, i) => {
-      const pct = Math.round((l.commits / total) * 100);
-      return `
-        <li class="lang" style="--w:${(l.commits / total) * 100}%;--c:${esc(l.color)};--i:${i}">
+    .map(
+      (l, i) => `
+        <li class="lang" style="--w:${(num(l.commits) / total) * 100}%;--c:${esc(l.color || "#888888")};--i:${i}">
           <span class="lang-name">${esc(l.name)}</span>
           <span class="lang-bar"><span></span></span>
-          <span class="lang-pct">${pct < 1 ? "<1" : pct}${NBSP}%</span>
-        </li>`;
-    })
+          <span class="lang-pct">${pctOf(l.commits) < 1 ? "<1" : pctOf(l.commits)}${NBSP}%</span>
+        </li>`,
+    )
     .join("");
   slides.push({
     theme: "lang",
@@ -135,57 +179,67 @@ if (data.languages.length > 0) {
     html: `
       <p class="kicker">Langage n°1</p>
       <h2 class="title title-xl">${esc(top.name)}</h2>
-      ${big(topPct, `<small>${NBSP}%</small>`)}
+      ${big(pctOf(top.commits), `<small>${NBSP}%</small>`)}
       <p class="lead">de mes commits de l’année.</p>
       <ul class="langs">${rows}</ul>
       <p class="note">Chaque commit compte pour le langage principal de son repo.</p>`,
   });
 }
 
-if (data.topRepos.length > 0) {
-  const [top, ...rest] = data.topRepos;
+if (topRepos.length > 0) {
+  const [top, ...rest] = topRepos;
   slides.push({
     theme: "repo",
-    deco: repoShort(top.name),
+    deco: top.name,
     label: "Repo le plus actif",
     html: `
       <p class="kicker">Repo le plus actif</p>
-      <h2 class="title title-repo mono">${esc(repoShort(top.name))}</h2>
+      <h2 class="title title-repo mono">${esc(top.name)}</h2>
       ${big(top.commits)}
-      <p class="lead">commits${top.language ? `, en ${esc(top.language)}` : ""}.</p>
-      <ol class="rank" start="2">
+      <p class="lead">${plural(top.commits, "commit", "commits")}${top.language ? `, en ${esc(top.language)}` : ""}${top.isPrivate ? ". Il est privé" : ""}.</p>
+      ${
+        rest.length
+          ? `<ol class="rank" start="2">
         ${rest
           .slice(0, 4)
           .map(
             (r, i) =>
-              `<li style="--i:${i}"><span class="rank-n">${i + 2}</span><span class="mono">${esc(repoShort(r.name))}</span><span class="rank-v">${fmt(r.commits)}</span></li>`,
+              `<li style="--i:${i}"><span class="rank-n">${i + 2}</span><span class="mono">${esc(r.name)}</span><span class="rank-v">${fmt(r.commits)}</span></li>`,
           )
           .join("")}
-      </ol>`,
+      </ol>`
+          : ""
+      }`,
   });
 }
 
-if (data.newRepos.length > 0) {
-  const own = data.newRepos.filter((r) => !r.isFork);
-  const forks = data.newRepos.length - own.length;
-  const first = own[0] ?? data.newRepos[0];
-  const names = own.map((r) => r.name);
+if (newRepos.length > 0) {
+  const own = newRepos.filter((r) => !r.isFork);
+  const forks = newRepos.length - own.length;
+  const priv = newRepos.filter((r) => r.isPrivate).length;
+  const first = own[0] ?? newRepos[0];
+  const names = (own.length ? own : newRepos).map((r) => r.name);
   const half = Math.ceil(names.length / 2);
   const row = (list, dir) => {
-    const items = list.map((n) => `<li>${esc(n)}</li>`).join("");
+    if (!list.length) return "";
+    // Répète la liste pour que le défilement couvre l'écran même avec peu de repos
+    const reps = Math.max(1, Math.ceil(8 / list.length));
+    const items = Array.from({ length: reps }, () => list.map((n) => `<li>${esc(n)}</li>`).join("")).join("");
     return `<div class="marquee marquee-${dir}"><ul>${items}</ul><ul aria-hidden="true">${items}</ul></div>`;
   };
+  const parts = [
+    own.length > 0 && `${fmt(own.length)} ${plural(own.length, "projet", "projets")} à moi`,
+    forks > 0 && `${fmt(forks)} ${plural(forks, "fork", "forks")}`,
+  ].filter(Boolean);
   slides.push({
     theme: "newrepos",
     deco: "new",
     label: "Nouveaux repos",
     html: `
       <p class="kicker">Nouveaux repos</p>
-      ${big(data.newRepos.length)}
-      <p class="lead">repos publics créés cette année.</p>
-      <p class="sub">${fmt(own.length)} ${plural(own.length, "projet", "projets")} à moi${
-        forks > 0 ? ` et ${fmt(forks)} ${plural(forks, "fork", "forks")}` : ""
-      }. Le premier, c’était ${esc(first.name)}, en ${MONTHS[new Date(first.createdAt).getUTCMonth()]}.</p>
+      ${big(newRepos.length)}
+      <p class="lead">${plural(newRepos.length, "repo créé", "repos créés")} ${period}.</p>
+      <p class="sub">${parts.join(" et ")}${priv > 0 ? `, dont ${fmt(priv)} ${plural(priv, "privé", "privés")}` : ""}. Le premier, c’était ${esc(first.name)}, en ${MONTHS[new Date(first.createdAt).getUTCMonth()]}.</p>
       <div class="marquees mono">
         <ul class="sr-only">${names.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>
         <div aria-hidden="true">${row(names.slice(0, half), "left")}${row(names.slice(half), "right")}</div>
@@ -193,9 +247,8 @@ if (data.newRepos.length > 0) {
   });
 }
 
-if (data.stars.thisYear > 0) {
-  const s = data.stars;
-  const where = s.byRepo[0];
+if (num(stars.thisYear) > 0) {
+  const where = stars.byRepo?.[0];
   slides.push({
     theme: "stars",
     deco: "★",
@@ -203,41 +256,49 @@ if (data.stars.thisYear > 0) {
     html: `
       <p class="kicker">Étoiles reçues</p>
       <div class="star-row">
-        ${big(s.thisYear)}
+        ${big(stars.thisYear)}
         <svg class="star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8l3.1 6.6 7.2.9-5.3 5 1.4 7.1L12 17.9l-6.4 3.5L7 14.3 1.7 9.3l7.2-.9z"/></svg>
       </div>
-      <p class="lead">${plural(s.thisYear, "étoile reçue", "étoiles reçues")} en ${data.year}.</p>
-      <p class="sub">${
-        s.thisYear === 1
-          ? `Elle est sur <span class="mono">${esc(where.name)}</span>. Merci à la personne.`
-          : `Surtout sur <span class="mono">${esc(where.name)}</span> (${fmt(where.stars)}).`
-      }</p>`,
+      <p class="lead">${plural(stars.thisYear, "étoile reçue", "étoiles reçues")} ${period}.</p>
+      ${
+        where
+          ? `<p class="sub">${
+              stars.thisYear === 1
+                ? `Elle est sur <span class="mono">${esc(where.name)}</span>. Merci à la personne.`
+                : `Surtout sur <span class="mono">${esc(where.name)}</span> (${fmt(where.stars)}).`
+            }</p>`
+          : ""
+      }`,
   });
 }
 
 // Résumé
+const topRepo = topRepos[0];
 const summary = [
-  c.total > 0 && { k: "Commits publics", v: fmt(c.total), tone: "lime", wide: true },
-  c.activeDays > 0 && { k: "Jours actifs", v: fmt(c.activeDays), tone: "pink" },
-  c.longestStreak.length > 1 && { k: "Plus longue série", v: `${fmt(c.longestStreak.length)}${NBSP}j`, tone: "orange" },
-  data.languages[0] && { k: "Langage", v: data.languages[0].name, tone: "blue", text: true },
-  data.topRepos[0] && { k: "Repo", v: repoShort(data.topRepos[0].name), tone: "green", text: true, mono: true },
-  data.newRepos.length > 0 && { k: "Nouveaux repos", v: fmt(data.newRepos.length), tone: "yellow" },
-  data.stars.thisYear > 0 && { k: "Étoiles", v: fmt(data.stars.thisYear), tone: "red" },
+  num(c.commits) > 0
+    ? { k: "Commits", v: fmt(c.commits), tone: "lime", wide: true }
+    : { k: "Contributions", v: fmt(c.total), tone: "lime", wide: true },
+  num(c.activeDays) > 0 && { k: "Jours actifs", v: fmt(c.activeDays), tone: "pink" },
+  num(c.longestStreak?.length) > 1 && { k: "Plus longue série", v: `${fmt(c.longestStreak.length)}${NBSP}j`, tone: "orange" },
+  languages[0] && { k: "Langage", v: languages[0].name, tone: "blue", text: true },
+  topRepo && { k: "Repo", v: topRepo.name, share: topRepo.isPrivate ? "un repo privé" : topRepo.name, tone: "green", text: true, mono: true },
+  newRepos.length > 0 && { k: "Nouveaux repos", v: fmt(newRepos.length), tone: "yellow" },
+  num(stars.thisYear) > 0 && { k: "Étoiles", v: fmt(stars.thisYear), tone: "red" },
 ].filter(Boolean);
 
+// Le texte partagé ne contient jamais de nom de repo privé.
 const shareText =
-  `Mon année GitHub ${data.year} (au ${asOf}) :\n` +
-  summary.map(({ k, v }) => `${k} : ${v}`).join("\n") +
-  `\n${data.user.url}`;
+  `Mon année GitHub ${year}${partial && asOf ? ` (au ${asOf})` : ""} :\n` +
+  summary.map(({ k, v, share }) => `${k} : ${share ?? v}`).join("\n") +
+  (user.url ? `\n${user.url}` : "");
 
 slides.push({
   theme: "summary",
-  deco: String(data.year),
+  deco: String(year),
   label: "Résumé",
   html: `
     <p class="kicker">Résumé</p>
-    <h2 class="title title-summary">Mon ${data.year} sur GitHub</h2>
+    <h2 class="title title-summary">Mon ${year} sur GitHub</h2>
     <p class="handle"><span class="mono">${login}</span></p>
     <dl class="tiles">
       ${summary
@@ -247,7 +308,7 @@ slides.push({
         )
         .join("")}
     </dl>
-    <p class="note">Données publiques, au ${asOf}.</p>
+    <p class="note">${data.demo ? "Données d’exemple." : `Données GitHub${privateAccess ? ", privé compris" : ""}${partial && asOf ? `, au ${asOf}` : ""}.`}</p>
     <div class="actions">
       <button type="button" class="btn" data-action="share">Partager</button>
       <button type="button" class="btn btn-ghost" data-action="restart">Revoir</button>
@@ -256,11 +317,17 @@ slides.push({
 });
 
 // Rendu
+const initial = esc((user.name || loginRaw).trim()[0]?.toUpperCase() ?? "?");
+const avatar = user.avatarUrl
+  ? `<img class="avatar" src="${esc(user.avatarUrl)}" alt="" width="30" height="30" />`
+  : `<span class="avatar" aria-hidden="true">${initial}</span>`;
+document.title = `GitHub ${year} · ${loginRaw}`;
+
 const app = document.getElementById("app");
 app.innerHTML = `
   <header class="chrome">
     <div class="progress" aria-hidden="true">${slides.map(() => `<span><i></i></span>`).join("")}</div>
-    <p class="who"><span class="avatar" aria-hidden="true">M</span><span class="mono">${login}</span><span class="who-year">${data.year}</span></p>
+    <p class="who">${avatar}<span class="mono">${login}</span><span class="who-year">${data.demo ? "démo · " : ""}${year}</span></p>
   </header>
   ${slides
     .map(
@@ -401,7 +468,7 @@ app.addEventListener("click", async (e) => {
     };
     if (navigator.share) {
       try {
-        await navigator.share({ title: `GitHub ${data.year} · ${data.user.login}`, text: shareText });
+        await navigator.share({ title: `GitHub ${year} · ${loginRaw}`, text: shareText });
       } catch (err) {
         if (err?.name !== "AbortError") await copy();
       }
