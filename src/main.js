@@ -19,7 +19,9 @@ const dayLabel = (iso) => {
 };
 const plural = (n, one, many) => (n > 1 ? many : one);
 const asOf = dayLabel(data.range.to.slice(0, 10));
-const big = (n) => `<span class="big" data-count="${n}">${fmt(n)}</span>`;
+// Le chiffre animé est masqué aux lecteurs d'écran, qui lisent la valeur finale.
+const big = (n) =>
+  `<span class="big"><span aria-hidden="true" data-count="${n}">${fmt(n)}</span><span class="sr-only">${fmt(n)}</span></span>`;
 
 const c = data.commits;
 const lastMonth = new Date(data.range.to).getUTCMonth();
@@ -56,7 +58,7 @@ if (c.busiestMonth.commits > 0) {
     .map(
       (v, i) => `
       <div class="bar${i === c.busiestMonth.index ? " is-top" : ""}" style="--h:${max ? (v / max) * 100 : 0}%">
-        <span class="bar-fill"></span>
+        <span class="bar-track"><span class="bar-fill"></span></span>
         <span class="bar-label" aria-hidden="true">${MONTHS_SHORT[i]}</span>
       </div>`,
     )
@@ -207,16 +209,20 @@ app.innerHTML = `
   ${slides
     .map(
       (s, i) => `
-    <section class="slide theme-${s.theme}" aria-roledescription="slide" aria-label="${i + 1} sur ${slides.length}" hidden>
+    <section class="slide theme-${s.theme}" aria-roledescription="slide" aria-label="${i + 1} sur ${slides.length}" tabindex="-1" hidden>
       <div class="slide-inner">${s.html}</div>
     </section>`,
     )
     .join("")}
-  <button type="button" class="nav nav-prev" aria-label="Slide précédente"></button>
-  <button type="button" class="nav nav-next" aria-label="Slide suivante"></button>`;
+  <button type="button" class="nav nav-prev" aria-label="Slide précédente"><span aria-hidden="true">‹</span></button>
+  <button type="button" class="nav nav-next" aria-label="Slide suivante"><span aria-hidden="true">›</span></button>
+  <p class="sr-only" aria-live="polite" aria-atomic="true" id="announcer"></p>`;
 
 const sections = [...app.querySelectorAll(".slide")];
 const progress = [...app.querySelectorAll(".progress span")];
+const announcer = app.querySelector("#announcer");
+const navPrev = app.querySelector(".nav-prev");
+const navNext = app.querySelector(".nav-next");
 let index = 0;
 
 function countUp(el) {
@@ -244,19 +250,51 @@ function show(i) {
   });
   progress.forEach((p, n) => p.classList.toggle("done", n <= index));
   document.body.dataset.theme = slides[index].theme;
-  sections[index].querySelectorAll("[data-count]").forEach(countUp);
-  app.querySelector(".nav-prev").disabled = index === 0;
-  app.querySelector(".nav-next").disabled = index === slides.length - 1;
+  const active = sections[index];
+  active.scrollTop = 0;
+  active.querySelectorAll("[data-count]").forEach(countUp);
+  const status = app.querySelector(".status");
+  if (status) status.textContent = "";
+
+  // Si le bouton focalisé devient inactif, le focus passe sur la slide.
+  const focused = document.activeElement;
+  navPrev.disabled = index === 0;
+  navNext.disabled = index === slides.length - 1;
+  if (focused?.disabled) active.focus({ preventScroll: true });
+
+  const heading = active.querySelector(".kicker, .card-head")?.textContent.trim() ?? "";
+  announcer.textContent = `Slide ${index + 1} sur ${slides.length}${heading ? ` : ${heading}` : ""}`;
   history.replaceState(null, "", index === 0 ? location.pathname : `#${index + 1}`);
 }
 
 const next = () => show(index + 1);
 const prev = () => show(index - 1);
 
-app.querySelector(".nav-next").addEventListener("click", next);
-app.querySelector(".nav-prev").addEventListener("click", prev);
+navNext.addEventListener("click", next);
+navPrev.addEventListener("click", prev);
+
+// Tap sur la slide : tiers gauche = retour, reste = suivant.
+// Un geste qui bouge (scroll, drag) ou un clic sur un contrôle ne change pas de slide.
+let tapStart = null;
+app.addEventListener("pointerdown", (e) => {
+  tapStart = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+});
+app.addEventListener("pointercancel", () => {
+  tapStart = null;
+});
+app.addEventListener("pointerup", (e) => {
+  const start = tapStart;
+  tapStart = null;
+  if (!start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) return;
+  if (e.target.closest("button, a, input, [data-action]")) return;
+  if (!e.target.closest(".slide")) return;
+  if (window.getSelection()?.toString()) return;
+  if (e.clientX < window.innerWidth * 0.3) prev();
+  else next();
+});
 
 document.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target.closest?.("button") && (e.key === " " || e.key === "Enter")) return;
   if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) {
     e.preventDefault();
@@ -264,8 +302,13 @@ document.addEventListener("keydown", (e) => {
   } else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) {
     e.preventDefault();
     prev();
-  } else if (e.key === "Home") show(0);
-  else if (e.key === "End") show(slides.length - 1);
+  } else if (e.key === "Home") {
+    e.preventDefault();
+    show(0);
+  } else if (e.key === "End") {
+    e.preventDefault();
+    show(slides.length - 1);
+  }
 });
 
 app.addEventListener("click", async (e) => {
@@ -274,15 +317,22 @@ app.addEventListener("click", async (e) => {
   const status = app.querySelector(".status");
   if (action === "restart") show(0);
   if (action === "share") {
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: `GitHub ${data.year} · ${data.user.login}`, text: shareText });
-      } else {
+    const copy = async () => {
+      try {
         await navigator.clipboard.writeText(shareText);
         status.textContent = "Résumé copié.";
+      } catch {
+        status.textContent = "Impossible de partager ici.";
       }
-    } catch (err) {
-      if (err?.name !== "AbortError") status.textContent = "Impossible de partager ici.";
+    };
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `GitHub ${data.year} · ${data.user.login}`, text: shareText });
+      } catch (err) {
+        if (err?.name !== "AbortError") await copy();
+      }
+    } else {
+      await copy();
     }
   }
 });
