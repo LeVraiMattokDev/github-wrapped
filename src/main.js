@@ -28,7 +28,7 @@ const plural = (n, one, many) => (n > 1 ? many : one);
 const user = data.user ?? {};
 const loginRaw = user.login || "toi";
 const login = esc(loginRaw);
-const firstName = esc((user.name || loginRaw).trim().split(/\s+/)[0]);
+const firstName = esc((user.name?.trim() || loginRaw).split(/\s+/)[0]);
 const year = num(data.year) || new Date().getFullYear();
 const partial = Boolean(data.partial);
 const asOf = data.range?.to ? dayLabel(data.range.to.slice(0, 10)) : "";
@@ -93,7 +93,7 @@ if (num(c.total) === 0) {
     privateAccess === false ? "Repos publics seulement." : privateAccess ? "Repos privés compris." : "";
   const restricted =
     num(c.restricted) > 0
-      ? ` Plus ${fmt(c.restricted)} ${plural(c.restricted, "contribution privée", "contributions privées")} que GitHub ne détaille pas.`
+      ? ` ${num(c.commits) > 0 ? "Plus" : "Dont"} ${fmt(c.restricted)} ${plural(c.restricted, "contribution privée", "contributions privées")} que GitHub ne détaille pas.`
       : "";
   const hasCommits = num(c.commits) > 0;
   slides.push({
@@ -224,7 +224,10 @@ if (newRepos.length > 0) {
     if (!list.length) return "";
     // Répète la liste pour que le défilement couvre l'écran même avec peu de repos
     const reps = Math.max(1, Math.ceil(8 / list.length));
-    const items = Array.from({ length: reps }, () => list.map((n) => `<li>${esc(n)}</li>`).join("")).join("");
+    // Les répétitions sont marquées pour être masquées en mouvement réduit.
+    const items = Array.from({ length: reps }, (_, r) =>
+      list.map((n) => `<li${r > 0 ? ' class="marquee-dup"' : ""}>${esc(n)}</li>`).join(""),
+    ).join("");
     return `<div class="marquee marquee-${dir}"><ul>${items}</ul><ul aria-hidden="true">${items}</ul></div>`;
   };
   const parts = [
@@ -317,7 +320,7 @@ slides.push({
 });
 
 // Rendu
-const initial = esc((user.name || loginRaw).trim()[0]?.toUpperCase() ?? "?");
+const initial = esc((user.name?.trim() || loginRaw)[0]?.toUpperCase() ?? "?");
 const avatar = user.avatarUrl
   ? `<img class="avatar" src="${esc(user.avatarUrl)}" alt="" width="30" height="30" />`
   : `<span class="avatar" aria-hidden="true">${initial}</span>`;

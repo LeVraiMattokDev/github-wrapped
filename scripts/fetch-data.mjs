@@ -106,6 +106,10 @@ async function gql(query, variables = {}) {
   if (res.status === 429 || (res.status === 403 && remaining === "0")) {
     fail(`GitHub rate limit reached. Try again after ${resetAt}.`);
   }
+  const retryAfter = res.headers.get("retry-after");
+  if (res.status === 403 && retryAfter) {
+    fail(`GitHub secondary rate limit reached. Wait ${retryAfter} seconds and try again.`);
+  }
   if (res.status === 403) {
     fail(`GitHub refused the request (403). The token from ${source} probably lacks permissions (needed: read:user, repo).`);
   }
