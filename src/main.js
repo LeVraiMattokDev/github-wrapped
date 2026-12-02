@@ -91,10 +91,17 @@ if (num(c.total) === 0) {
     .join("");
   const scope =
     privateAccess === false ? "Repos publics seulement." : privateAccess ? "Repos privés compris." : "";
+  // Avec l'historique des commits, le privé est détaillé : on dit combien.
+  // Sinon on signale seulement ce que GitHub compte sans le détailler.
+  const fb = data.access?.historyFallback;
+  const privateCommits = num(c.privateCommits);
   const restricted =
-    num(c.restricted) > 0
-      ? ` ${num(c.commits) > 0 ? "Plus" : "Dont"} ${fmt(c.restricted)} ${plural(c.restricted, "contribution privée", "contributions privées")} que GitHub ne détaille pas.`
-      : "";
+    privateCommits > 0
+      ? ` Dont ${fmt(privateCommits)} ${plural(privateCommits, "commit", "commits")} dans des repos privés.`
+      : num(c.restricted) > 0 && !(num(fb?.commitsAdded) > 0)
+        ? ` ${num(c.commits) > 0 ? "Plus" : "Dont"} ${fmt(c.restricted)} ${plural(c.restricted, "contribution privée", "contributions privées")} que GitHub ne détaille pas.`
+        : "";
+  const gaps = fb?.incomplete || num(fb?.ssoBlocked) > 0 ? " Une partie de l’historique n’a pas pu être lue." : "";
   const hasCommits = num(c.commits) > 0;
   slides.push({
     theme: "commits",
@@ -105,7 +112,7 @@ if (num(c.total) === 0) {
       ${big(hasCommits ? c.commits : c.total)}
       <p class="lead">${hasCommits ? plural(c.commits, "commit", "commits") : plural(c.total, "contribution", "contributions")} ${period}.</p>
       ${facts ? `<ul class="facts">${facts}</ul>` : ""}
-      ${scope || restricted ? `<p class="note">${(scope + restricted).trim()}</p>` : ""}`,
+      ${scope || restricted || gaps ? `<p class="note">${(scope + restricted + gaps).trim()}</p>` : ""}`,
   });
 }
 

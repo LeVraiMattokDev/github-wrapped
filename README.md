@@ -53,17 +53,39 @@ All numbers come from the GitHub GraphQL API for the authenticated user (`viewer
 
 | Slide | Source |
 | --- | --- |
-| Commits | `contributionsCollection.totalCommitContributions`, plus pull requests, reviews and issues |
-| Busiest month and day, active days, longest streak | Contribution calendar (all contribution types, one day = one calendar day as GitHub reports it) |
+| Commits | Profile contributions, completed with your real commit history (see below), plus pull requests, reviews and issues |
+| Busiest month and day, active days, longest streak | Contribution calendar merged with the days of your commits found in history (for each day, the higher of the two counts) |
 | Top languages | Commits per repository, each counted for the repository's primary language |
-| Most active repo | `commitContributionsByRepository` (GitHub caps this at 100 repositories) |
+| Most active repo | Commits per repository, profile and history merged |
 | New repos | Repositories you own created during the year, forks included |
 | Stars received | Stars on your repositories starred during the year (by `starredAt`), excluding your own |
 
-### Public vs private
+### Private stats are included by default
 
-- With the `repo` scope, private repositories and private contributions are included, and private repo names can appear on the slides. They stay on your machine.
-- Some private contributions (for example in organizations that restrict OAuth access) are only reported as a count. They are in the calendar totals but not in the per-repo numbers. The script tells you when that happens.
+GitHub's contribution data (`contributionsCollection`) only details private work when you enable **"Include private contributions on my profile"**. Without it, private commits are just an anonymous count, and the per-repo list stops at 100 repositories.
+
+You don't need to change that setting. When the token has the `repo` scope, the script also reads the commit history of every repository the token can access (owned, collaborator and organization repos, public and private). It counts the commits you authored during the year on each default branch and merges them into the stats:
+
+- per repo, it keeps the higher of the profile count and the history count, so nothing is counted twice;
+- per day, it keeps the higher of the calendar count and the commits found that day, so active days and streaks include private work;
+- the total adds the commits the profile did not report.
+
+The script prints how many repositories it scanned and how many commits it added.
+
+### Limits
+
+- **Default branch only.** Commits that only live on other branches are not counted, same as GitHub's own rule.
+- **Forks are skipped** in the history scan, because their history also contains upstream commits.
+- **Commit dates** are bucketed by their UTC commit date, which can shift a commit by a day compared to your profile calendar.
+- **Commit emails.** Only commits whose author email is linked to your GitHub account are found.
+- **SAML SSO organizations.** If an organization enforces SSO and the token is not authorized for it, its repositories are skipped and the script tells you. Authorize the token (GitHub → Settings → Tokens → Configure SSO) to include them.
+- **Fine-grained tokens** only see the repositories they were granted.
+- **Rate limit.** The history scan uses batched GraphQL queries. If the rate limit gets low, it stops early, keeps what it has and prints a warning.
+- Private contributions other than commits (pull requests, issues, reviews in private repos) are only included when GitHub reports them on your profile.
+
+### What stays private
+
+- Private repository names can appear on the slides. They stay on your machine.
 - The **Share** button never includes a private repository name.
 
 ## Your token and data stay local

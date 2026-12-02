@@ -5,10 +5,14 @@
   "partial": false,
   "range": { "from": "2025-01-01T00:00:00.000Z", "to": "2025-12-31T23:59:59.000Z" },
   "user": { "login": "demo-dev", "name": "Demo", "url": null, "avatarUrl": null },
-  "access": { "privateRepos": true },
+  "access": {
+    "privateRepos": true,
+    "historyFallback": { "ran": true, "reposScanned": 9, "reposWithCommits": 7, "privateReposWithCommits": 1, "commitsAdded": 88, "ssoBlocked": 0, "incomplete": false }
+  },
   "contributions": {
     "total": 640,
     "commits": 512,
+    "privateCommits": 88,
     "pullRequests": 34,
     "reviews": 21,
     "issues": 9,

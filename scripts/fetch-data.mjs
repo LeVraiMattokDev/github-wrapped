@@ -76,8 +76,11 @@ const inYear = (iso) => {
 
 const { token, source } = getToken();
 let scopes = null; // null = header absent (fine-grained token or GitHub App)
+let rateRemaining = Infinity;
 
-async function gql(query, variables = {}) {
+// allowPartial: return { data, errors } instead of failing on per-field errors
+// (e.g. an org repo blocked by SAML SSO), so we can keep what is accessible.
+async function gql(query, variables = {}, { allowPartial = false } = {}) {
   let res;
   try {
     res = await fetch(API, {
@@ -97,6 +100,7 @@ async function gql(query, variables = {}) {
   if (scopeHeader !== null) scopes = scopeHeader.split(",").map((s) => s.trim()).filter(Boolean);
 
   const remaining = res.headers.get("x-ratelimit-remaining");
+  if (remaining !== null) rateRemaining = Number(remaining);
   const reset = res.headers.get("x-ratelimit-reset");
   const resetAt = reset ? new Date(Number(reset) * 1000).toLocaleTimeString() : "later";
 
@@ -128,9 +132,10 @@ async function gql(query, variables = {}) {
     if (types.includes("INSUFFICIENT_SCOPES")) {
       fail(`The token from ${source} is missing scopes. Needed: read:user and repo (repo is for private data).`);
     }
+    if (allowPartial && json.data) return { data: json.data, errors: json.errors };
     fail(`GitHub API error: ${json.errors.map((e) => e.message).join("; ")}`);
   }
-  return json.data;
+  return allowPartial ? { data: json.data, errors: [] } : json.data;
 }
 
 // ---------- Queries ----------
@@ -138,7 +143,7 @@ async function gql(query, variables = {}) {
 const CONTRIB_QUERY = `
 query($from: DateTime!, $to: DateTime!) {
   viewer {
-    login name avatarUrl url
+    id login name avatarUrl url
     contributionsCollection(from: $from, to: $to) {
       totalCommitContributions
       totalPullRequestContributions
@@ -186,7 +191,7 @@ query($id: ID!, $after: String) {
   }
 }`;
 
-// ---------- Contributions ----------
+// ---------- Contributions (profile) ----------
 
 const cdata = await gql(CONTRIB_QUERY, { from: yearStart.toISOString(), to: rangeEnd.toISOString() });
 const viewer = cdata.viewer;
@@ -195,15 +200,188 @@ const LOGIN = viewer.login;
 
 const hasRepoScope = scopes === null ? null : scopes.includes("repo");
 
-// Calendar: every contribution type, private included when the token can see it.
+// Calendar: every contribution type. Private work only shows up here when the user enabled
+// "Include private contributions on my profile", otherwise it is missing or anonymous.
 const lastDay = rangeEnd.toISOString().slice(0, 10);
-const days = cc.contributionCalendar.weeks
-  .flatMap((w) => w.contributionDays)
-  .filter((d) => d.date >= `${YEAR}-01-01` && d.date <= lastDay)
-  .sort((a, b) => a.date.localeCompare(b.date));
+const calendar = new Map(
+  cc.contributionCalendar.weeks
+    .flatMap((w) => w.contributionDays)
+    .filter((d) => d.date >= `${YEAR}-01-01` && d.date <= lastDay)
+    .map((d) => [d.date, d.contributionCount]),
+);
+
+// Commits per repo as the profile reports them (max 100 repos)
+const profileRepos = cc.commitContributionsByRepository;
+const profileCapped = profileRepos.length >= 100;
+const repoMap = new Map(); // nameWithOwner -> merged entry
+for (const { repository: r, contributions } of profileRepos) {
+  repoMap.set(r.nameWithOwner, {
+    name: r.owner.login === LOGIN ? r.name : r.nameWithOwner,
+    isPrivate: r.isPrivate,
+    language: r.primaryLanguage?.name ?? null,
+    color: r.primaryLanguage?.color ?? null,
+    profile: contributions.totalCount,
+    history: 0,
+  });
+}
+
+// ---------- Commit history fallback ----------
+// The profile hides private commits unless the user opted in on their profile, and caps
+// the per-repo list at 100. So we also read the real commit history (default branch,
+// authored by the viewer) of every repo the token can access: owned, collaborator, org.
+
+const ACCESSIBLE_REPOS_QUERY = `
+query($after: String) {
+  viewer {
+    repositories(first: 100, after: $after, ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        nameWithOwner name owner { login } isPrivate isFork isEmpty pushedAt
+        primaryLanguage { name color }
+      }
+    }
+  }
+}`;
+
+const HISTORY_FIELDS = `
+  defaultBranchRef { target { ... on Commit {
+    history(author: { id: $id }, since: $since, until: $until, first: 100, after: $after) {
+      totalCount
+      pageInfo { hasNextPage endCursor }
+      nodes { committedDate }
+    }
+  } } }`;
+
+const histDays = new Map(); // date -> commits found in history
+const fallback = {
+  ran: false,
+  reposScanned: 0,
+  reposWithCommits: 0,
+  privateReposWithCommits: 0,
+  commitsFound: 0,
+  commitsAdded: 0,
+  ssoBlocked: 0,
+  stoppedByRateLimit: false,
+};
+const isSso = (e) => /SAML|SSO/i.test(e.message ?? "");
+
+if (hasRepoScope !== false) {
+  fallback.ran = true;
+  const accessible = [];
+  let after = null;
+  do {
+    const { data, errors } = await gql(ACCESSIBLE_REPOS_QUERY, { after }, { allowPartial: true });
+    fallback.ssoBlocked += errors.filter(isSso).length;
+    const page = data?.viewer?.repositories;
+    if (!page) break;
+    accessible.push(...page.nodes.filter(Boolean));
+    after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+  } while (after);
+
+  // Only repos pushed during or after the year can hold commits from that year.
+  // Forks are skipped: their history mixes in upstream commits.
+  const candidates = accessible.filter((r) => !r.isFork && !r.isEmpty && r.pushedAt && new Date(r.pushedAt) >= yearStart);
+  fallback.reposScanned = candidates.length;
+
+  const vars = { id: viewer.id, since: yearStart.toISOString(), until: rangeEnd.toISOString() };
+  const results = new Map(); // nameWithOwner -> { total, dates[] }
+  const pending = []; // { repo, cursor }
+
+  const BATCH = 10;
+  for (let i = 0; i < candidates.length; i += BATCH) {
+    if (rateRemaining < 150) {
+      fallback.stoppedByRateLimit = true;
+      break;
+    }
+    const batch = candidates.slice(i, i + BATCH);
+    const fields = batch
+      .map((r, j) => `r${j}: repository(owner: ${JSON.stringify(r.owner.login)}, name: ${JSON.stringify(r.name)}) {${HISTORY_FIELDS}}`)
+      .join("\n");
+    const q = `query($id: ID!, $since: GitTimestamp!, $until: GitTimestamp!, $after: String) {\n${fields}\n}`;
+    const { data, errors } = await gql(q, { ...vars, after: null }, { allowPartial: true });
+    fallback.ssoBlocked += errors.filter(isSso).length;
+    batch.forEach((r, j) => {
+      const h = data?.[`r${j}`]?.defaultBranchRef?.target?.history;
+      if (!h || h.totalCount === 0) return;
+      results.set(r.nameWithOwner, { repo: r, total: h.totalCount, dates: h.nodes.map((n) => n.committedDate) });
+      if (h.pageInfo.hasNextPage) pending.push({ repo: r, cursor: h.pageInfo.endCursor });
+    });
+  }
+
+  // Remaining pages for busy repos, one repo at a time
+  for (const p of pending) {
+    let cursor = p.cursor;
+    while (cursor) {
+      if (rateRemaining < 150) {
+        fallback.stoppedByRateLimit = true;
+        break;
+      }
+      const q = `query($id: ID!, $since: GitTimestamp!, $until: GitTimestamp!, $after: String) {
+  r0: repository(owner: ${JSON.stringify(p.repo.owner.login)}, name: ${JSON.stringify(p.repo.name)}) {${HISTORY_FIELDS}}
+}`;
+      const { data } = await gql(q, { ...vars, after: cursor }, { allowPartial: true });
+      const h = data?.r0?.defaultBranchRef?.target?.history;
+      if (!h) break;
+      results.get(p.repo.nameWithOwner).dates.push(...h.nodes.map((n) => n.committedDate));
+      cursor = h.pageInfo.hasNextPage ? h.pageInfo.endCursor : null;
+    }
+  }
+
+  for (const [key, { repo: r, total, dates }] of results) {
+    fallback.commitsFound += total;
+    fallback.reposWithCommits += 1;
+    if (r.isPrivate) fallback.privateReposWithCommits += 1;
+    for (const iso of dates) {
+      const day = iso.slice(0, 10);
+      if (day >= `${YEAR}-01-01` && day <= lastDay) histDays.set(day, (histDays.get(day) ?? 0) + 1);
+    }
+    const entry = repoMap.get(key);
+    if (entry) {
+      entry.history = total;
+      // If the profile list is capped, a repo missing from it may already be in the profile total.
+    } else {
+      repoMap.set(key, {
+        name: r.owner.login === LOGIN ? r.name : r.nameWithOwner,
+        isPrivate: r.isPrivate,
+        language: r.primaryLanguage?.name ?? null,
+        color: r.primaryLanguage?.color ?? null,
+        profile: 0,
+        history: total,
+        unlisted: true,
+      });
+    }
+  }
+}
+
+// ---------- Merge ----------
+
+// Per repo: the higher of the two counts, so nothing is counted twice.
+for (const e of repoMap.values()) {
+  e.commits = Math.max(e.profile, e.history);
+  // Commits the profile did not report. For repos missing from a capped profile list we
+  // can't tell, so they are not added to the total (they may already be in it).
+  e.added = e.unlisted && profileCapped ? 0 : Math.max(0, e.history - e.profile);
+}
+fallback.commitsAdded = [...repoMap.values()].reduce((s, e) => s + e.added, 0);
+const totalCommits = cc.totalCommitContributions + fallback.commitsAdded;
+
+const repoCommits = [...repoMap.values()]
+  .filter((r) => r.commits > 0)
+  .sort((a, b) => b.commits - a.commits)
+  .map(({ name, isPrivate, language, color, commits }) => ({ name, isPrivate, language, color, commits }));
+
+// Per day: the higher of the calendar count and the commits found in history.
+const allDays = new Set([...calendar.keys(), ...histDays.keys()]);
+const days = [...allDays]
+  .sort()
+  .map((date) => ({ date, count: Math.max(calendar.get(date) ?? 0, histDays.get(date) ?? 0) }));
+const totalContributions = Math.max(
+  cc.contributionCalendar.totalContributions,
+  days.reduce((s, d) => s + d.count, 0),
+);
 
 const byMonth = Array.from({ length: 12 }, () => 0);
-for (const d of days) byMonth[Number(d.date.slice(5, 7)) - 1] += d.contributionCount;
+for (const d of days) byMonth[Number(d.date.slice(5, 7)) - 1] += d.count;
 const monthsElapsed = rangeEnd.getUTCMonth() + 1;
 
 let busiestMonth = null;
@@ -213,36 +391,25 @@ for (let i = 0; i < monthsElapsed; i++) {
 
 let busiestDay = null;
 for (const d of days) {
-  if (d.contributionCount > 0 && (!busiestDay || d.contributionCount > busiestDay.count)) {
-    busiestDay = { date: d.date, count: d.contributionCount };
-  }
+  if (d.count > 0 && (!busiestDay || d.count > busiestDay.count)) busiestDay = { date: d.date, count: d.count };
 }
 
-// Longest run of consecutive calendar days with at least one contribution
+// Longest run of consecutive days with at least one contribution
 let longest = { length: 0, start: null, end: null };
 let cur = null;
+let prevTime = null;
 for (const d of days) {
-  if (d.contributionCount > 0) {
-    cur = cur ? { ...cur, length: cur.length + 1, end: d.date } : { length: 1, start: d.date, end: d.date };
-    if (cur.length > longest.length) longest = cur;
-  } else {
+  if (d.count === 0) {
     cur = null;
+    continue;
   }
+  const t = Date.parse(`${d.date}T00:00:00Z`);
+  cur = cur && t - prevTime === 86400000 ? { ...cur, length: cur.length + 1, end: d.date } : { length: 1, start: d.date, end: d.date };
+  prevTime = t;
+  if (cur.length > longest.length) longest = cur;
 }
 
-const activeDays = days.filter((d) => d.contributionCount > 0).length;
-
-// Commits per repo (up to 100 repos, GitHub's limit)
-const repoCommits = cc.commitContributionsByRepository
-  .map(({ repository: r, contributions }) => ({
-    name: r.owner.login === LOGIN ? r.name : r.nameWithOwner,
-    isPrivate: r.isPrivate,
-    language: r.primaryLanguage?.name ?? null,
-    color: r.primaryLanguage?.color ?? null,
-    commits: contributions.totalCount,
-  }))
-  .filter((r) => r.commits > 0)
-  .sort((a, b) => b.commits - a.commits);
+const activeDays = days.filter((d) => d.count > 0).length;
 
 // Languages: each commit counts for its repo's primary language
 const langMap = new Map();
@@ -303,10 +470,22 @@ const out = {
   partial,
   range: { from: yearStart.toISOString(), to: rangeEnd.toISOString() },
   user: { login: LOGIN, name: viewer.name || null, url: viewer.url, avatarUrl: viewer.avatarUrl },
-  access: { privateRepos: hasRepoScope },
+  access: {
+    privateRepos: hasRepoScope,
+    historyFallback: {
+      ran: fallback.ran,
+      reposScanned: fallback.reposScanned,
+      reposWithCommits: fallback.reposWithCommits,
+      privateReposWithCommits: fallback.privateReposWithCommits,
+      commitsAdded: fallback.commitsAdded,
+      ssoBlocked: fallback.ssoBlocked,
+      incomplete: fallback.stoppedByRateLimit,
+    },
+  },
   contributions: {
-    total: cc.contributionCalendar.totalContributions,
-    commits: cc.totalCommitContributions,
+    total: totalContributions,
+    commits: totalCommits,
+    privateCommits: repoCommits.filter((r) => r.isPrivate).reduce((s, r) => s + r.commits, 0),
     pullRequests: cc.totalPullRequestContributions,
     reviews: cc.totalPullRequestReviewContributions,
     issues: cc.totalIssueContributions,
@@ -339,7 +518,22 @@ if (hasRepoScope === false) {
       "  the repositories the token can read.",
   );
 }
-if (cc.restrictedContributionsCount > 0) {
+if (fallback.ran) {
+  console.log(
+    `Commit history: scanned ${fallback.reposScanned} repos, found commits in ${fallback.reposWithCommits} ` +
+      `(${fallback.privateReposWithCommits} private), added ${fallback.commitsAdded} commits the profile did not report.`,
+  );
+}
+if (fallback.ssoBlocked > 0) {
+  console.warn(
+    `Note: ${fallback.ssoBlocked} organization resources are protected by SAML SSO and were skipped.\n` +
+      "  Authorize your token for those organizations (GitHub → Settings → Tokens → Configure SSO) to include them.",
+  );
+}
+if (fallback.stoppedByRateLimit) {
+  console.warn("Warning: stopped reading commit history early to stay under the GitHub rate limit. Some commits are missing.");
+}
+if (cc.restrictedContributionsCount > 0 && fallback.commitsAdded === 0) {
   console.warn(
     `Note: ${cc.restrictedContributionsCount} contributions are private and not detailed by GitHub for this token ` +
       "(counted in the calendar, not per repo).",
