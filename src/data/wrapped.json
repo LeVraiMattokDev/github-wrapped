@@ -1,0 +1,309 @@
+{
+  "generatedAt": "2026-12-02T14:39:56.226Z",
+  "year": 2026,
+  "range": {
+    "from": "2026-01-01T00:00:00.000Z",
+    "to": "2026-12-02T14:39:56.226Z"
+  },
+  "user": {
+    "login": "LeVraiMattokDev",
+    "name": "matt0k",
+    "url": "https://github.com/LeVraiMattokDev",
+    "avatarUrl": "https://avatars.githubusercontent.com/u/194254987?u=44c499e6437df10742a0ef200131b0f1712b03d0&v=4",
+    "createdAt": "2025-01-08T14:40:26Z"
+  },
+  "commits": {
+    "total": 1256,
+    "activeDays": 72,
+    "reposTouched": 28,
+    "pullRequests": 47,
+    "byMonth": [
+      1,
+      0,
+      22,
+      0,
+      27,
+      6,
+      132,
+      185,
+      242,
+      71,
+      570,
+      0
+    ],
+    "busiestMonth": {
+      "index": 10,
+      "commits": 570
+    },
+    "busiestDay": {
+      "date": "2026-11-19",
+      "commits": 307
+    },
+    "longestStreak": {
+      "length": 24,
+      "start": "2026-08-25",
+      "end": "2026-09-17"
+    }
+  },
+  "topRepos": [
+    {
+      "name": "LeVraiMattokDev/kozmo-app",
+      "url": "https://github.com/LeVraiMattokDev/kozmo-app",
+      "language": "TypeScript",
+      "color": "#3178c6",
+      "commits": 499
+    },
+    {
+      "name": "LeVraiMattokDev/PinAI",
+      "url": "https://github.com/LeVraiMattokDev/PinAI",
+      "language": "TypeScript",
+      "color": "#3178c6",
+      "commits": 263
+    },
+    {
+      "name": "LeVraiMattokDev/pincloud",
+      "url": "https://github.com/LeVraiMattokDev/pincloud",
+      "language": "JavaScript",
+      "color": "#f1e05a",
+      "commits": 131
+    },
+    {
+      "name": "LeVraiMattokDev/TokRouter",
+      "url": "https://github.com/LeVraiMattokDev/TokRouter",
+      "language": "TypeScript",
+      "color": "#3178c6",
+      "commits": 116
+    },
+    {
+      "name": "LeVraiMattokDev/kozmo-website",
+      "url": "https://github.com/LeVraiMattokDev/kozmo-website",
+      "language": "TypeScript",
+      "color": "#3178c6",
+      "commits": 43
+    }
+  ],
+  "languages": [
+    {
+      "name": "TypeScript",
+      "color": "#3178c6",
+      "commits": 1042,
+      "repos": 13
+    },
+    {
+      "name": "JavaScript",
+      "color": "#f1e05a",
+      "commits": 164,
+      "repos": 6
+    },
+    {
+      "name": "Java",
+      "color": "#b07219",
+      "commits": 22,
+      "repos": 2
+    },
+    {
+      "name": "Autre",
+      "color": "#888888",
+      "commits": 14,
+      "repos": 5
+    },
+    {
+      "name": "CSS",
+      "color": "#663399",
+      "commits": 14,
+      "repos": 2
+    }
+  ],
+  "stars": {
+    "thisYear": 1,
+    "byRepo": [
+      {
+        "name": "ChibiBot",
+        "url": "https://github.com/LeVraiMattokDev/ChibiBot",
+        "stars": 1
+      }
+    ]
+  },
+  "newRepos": [
+    {
+      "name": "TerraMod",
+      "url": "https://github.com/LeVraiMattokDev/TerraMod",
+      "createdAt": "2026-03-23T15:54:29Z",
+      "isFork": false
+    },
+    {
+      "name": "PinStudiosLauncher",
+      "url": "https://github.com/LeVraiMattokDev/PinStudiosLauncher",
+      "createdAt": "2026-03-24T19:30:34Z",
+      "isFork": true
+    },
+    {
+      "name": "Launcher",
+      "url": "https://github.com/LeVraiMattokDev/Launcher",
+      "createdAt": "2026-03-24T20:05:54Z",
+      "isFork": true
+    },
+    {
+      "name": "RebornWiki",
+      "url": "https://github.com/LeVraiMattokDev/RebornWiki",
+      "createdAt": "2026-03-30T22:22:05Z",
+      "isFork": false
+    },
+    {
+      "name": "RebornLauncher",
+      "url": "https://github.com/LeVraiMattokDev/RebornLauncher",
+      "createdAt": "2026-05-10T15:33:40Z",
+      "isFork": false
+    },
+    {
+      "name": "LeVraiMattokDev",
+      "url": "https://github.com/LeVraiMattokDev/LeVraiMattokDev",
+      "createdAt": "2026-06-06T22:10:26Z",
+      "isFork": false
+    },
+    {
+      "name": "rebornmc-clickup",
+      "url": "https://github.com/LeVraiMattokDev/rebornmc-clickup",
+      "createdAt": "2026-06-25T09:41:16Z",
+      "isFork": false
+    },
+    {
+      "name": "TokRouter",
+      "url": "https://github.com/LeVraiMattokDev/TokRouter",
+      "createdAt": "2026-07-09T00:05:07Z",
+      "isFork": false
+    },
+    {
+      "name": "mattok_website",
+      "url": "https://github.com/LeVraiMattokDev/mattok_website",
+      "createdAt": "2026-07-19T18:39:02Z",
+      "isFork": false
+    },
+    {
+      "name": "aetherisle",
+      "url": "https://github.com/LeVraiMattokDev/aetherisle",
+      "createdAt": "2026-07-20T21:57:42Z",
+      "isFork": false
+    },
+    {
+      "name": "AetherIsland",
+      "url": "https://github.com/LeVraiMattokDev/AetherIsland",
+      "createdAt": "2026-07-21T19:55:12Z",
+      "isFork": false
+    },
+    {
+      "name": "pincloud",
+      "url": "https://github.com/LeVraiMattokDev/pincloud",
+      "createdAt": "2026-07-27T02:21:49Z",
+      "isFork": false
+    },
+    {
+      "name": "jarvis",
+      "url": "https://github.com/LeVraiMattokDev/jarvis",
+      "createdAt": "2026-07-27T15:30:44Z",
+      "isFork": false
+    },
+    {
+      "name": "PinForge",
+      "url": "https://github.com/LeVraiMattokDev/PinForge",
+      "createdAt": "2026-08-20T21:48:16Z",
+      "isFork": false
+    },
+    {
+      "name": "EbbinghApp",
+      "url": "https://github.com/LeVraiMattokDev/EbbinghApp",
+      "createdAt": "2026-08-26T06:09:27Z",
+      "isFork": false
+    },
+    {
+      "name": "PinLLM",
+      "url": "https://github.com/LeVraiMattokDev/PinLLM",
+      "createdAt": "2026-08-27T14:49:46Z",
+      "isFork": false
+    },
+    {
+      "name": "PinAI",
+      "url": "https://github.com/LeVraiMattokDev/PinAI",
+      "createdAt": "2026-09-01T09:41:37Z",
+      "isFork": false
+    },
+    {
+      "name": "mcfable",
+      "url": "https://github.com/LeVraiMattokDev/mcfable",
+      "createdAt": "2026-09-04T18:02:02Z",
+      "isFork": false
+    },
+    {
+      "name": "PinCode",
+      "url": "https://github.com/LeVraiMattokDev/PinCode",
+      "createdAt": "2026-09-11T17:00:25Z",
+      "isFork": false
+    },
+    {
+      "name": "opendeck-codex-usage",
+      "url": "https://github.com/LeVraiMattokDev/opendeck-codex-usage",
+      "createdAt": "2026-09-19T15:06:56Z",
+      "isFork": false
+    },
+    {
+      "name": "AstraMC",
+      "url": "https://github.com/LeVraiMattokDev/AstraMC",
+      "createdAt": "2026-09-19T15:25:56Z",
+      "isFork": false
+    },
+    {
+      "name": "PinPanel",
+      "url": "https://github.com/LeVraiMattokDev/PinPanel",
+      "createdAt": "2026-09-22T06:28:22Z",
+      "isFork": false
+    },
+    {
+      "name": "opendeck-claude-usage",
+      "url": "https://github.com/LeVraiMattokDev/opendeck-claude-usage",
+      "createdAt": "2026-09-22T17:27:13Z",
+      "isFork": false
+    },
+    {
+      "name": "room",
+      "url": "https://github.com/LeVraiMattokDev/room",
+      "createdAt": "2026-10-08T04:48:05Z",
+      "isFork": false
+    },
+    {
+      "name": "kozmo-lab",
+      "url": "https://github.com/LeVraiMattokDev/kozmo-lab",
+      "createdAt": "2026-11-04T22:29:03Z",
+      "isFork": false
+    },
+    {
+      "name": "matt-personal-site",
+      "url": "https://github.com/LeVraiMattokDev/matt-personal-site",
+      "createdAt": "2026-11-07T22:53:38Z",
+      "isFork": false
+    },
+    {
+      "name": "monocode",
+      "url": "https://github.com/LeVraiMattokDev/monocode",
+      "createdAt": "2026-11-08T00:46:11Z",
+      "isFork": true
+    },
+    {
+      "name": "kozmo-website",
+      "url": "https://github.com/LeVraiMattokDev/kozmo-website",
+      "createdAt": "2026-11-15T15:07:54Z",
+      "isFork": false
+    },
+    {
+      "name": "kozmo-app",
+      "url": "https://github.com/LeVraiMattokDev/kozmo-app",
+      "createdAt": "2026-11-15T15:08:01Z",
+      "isFork": false
+    },
+    {
+      "name": "newpinAI",
+      "url": "https://github.com/LeVraiMattokDev/newpinAI",
+      "createdAt": "2026-11-23T23:10:02Z",
+      "isFork": false
+    }
+  ]
+}
