@@ -1,0 +1,47 @@
+{
+  "demo": true,
+  "generatedAt": "2025-12-31T23:59:59.000Z",
+  "year": 2025,
+  "partial": false,
+  "range": { "from": "2025-01-01T00:00:00.000Z", "to": "2025-12-31T23:59:59.000Z" },
+  "user": { "login": "demo-dev", "name": "Demo", "url": null, "avatarUrl": null },
+  "access": { "privateRepos": true },
+  "contributions": {
+    "total": 640,
+    "commits": 512,
+    "pullRequests": 34,
+    "reviews": 21,
+    "issues": 9,
+    "reposCreated": 6,
+    "restricted": 0,
+    "activeDays": 148,
+    "byMonth": [30, 42, 55, 38, 61, 70, 22, 15, 64, 80, 91, 72],
+    "busiestMonth": { "index": 10, "count": 91 },
+    "busiestDay": { "date": "2025-11-14", "count": 17 },
+    "longestStreak": { "length": 12, "start": "2025-10-06", "end": "2025-10-17" }
+  },
+  "reposTouched": 9,
+  "topRepos": [
+    { "name": "side-project", "isPrivate": false, "language": "TypeScript", "color": "#3178c6", "commits": 210 },
+    { "name": "dotfiles", "isPrivate": false, "language": "Shell", "color": "#89e051", "commits": 96 },
+    { "name": "notes-app", "isPrivate": true, "language": "Python", "color": "#3572A5", "commits": 88 },
+    { "name": "blog", "isPrivate": false, "language": "CSS", "color": "#663399", "commits": 61 },
+    { "name": "game-jam", "isPrivate": false, "language": "Rust", "color": "#dea584", "commits": 34 }
+  ],
+  "languages": [
+    { "name": "TypeScript", "color": "#3178c6", "commits": 230, "repos": 3 },
+    { "name": "Python", "color": "#3572A5", "commits": 100, "repos": 2 },
+    { "name": "Shell", "color": "#89e051", "commits": 96, "repos": 1 },
+    { "name": "CSS", "color": "#663399", "commits": 61, "repos": 1 },
+    { "name": "Rust", "color": "#dea584", "commits": 25, "repos": 2 }
+  ],
+  "stars": { "thisYear": 7, "byRepo": [{ "name": "side-project", "isPrivate": false, "stars": 5 }, { "name": "dotfiles", "isPrivate": false, "stars": 2 }] },
+  "newRepos": [
+    { "name": "side-project", "createdAt": "2025-02-03T10:00:00Z", "isFork": false, "isPrivate": false },
+    { "name": "notes-app", "createdAt": "2025-04-12T10:00:00Z", "isFork": false, "isPrivate": true },
+    { "name": "game-jam", "createdAt": "2025-06-20T10:00:00Z", "isFork": false, "isPrivate": false },
+    { "name": "blog", "createdAt": "2025-08-01T10:00:00Z", "isFork": false, "isPrivate": false },
+    { "name": "some-lib", "createdAt": "2025-09-09T10:00:00Z", "isFork": true, "isPrivate": false },
+    { "name": "advent-2025", "createdAt": "2025-12-01T10:00:00Z", "isFork": false, "isPrivate": false }
+  ]
+}
