@@ -73,7 +73,7 @@ if (c.busiestMonth.commits > 0) {
     .map(
       (v, i) => `
       <div class="bar${i === c.busiestMonth.index ? " is-top" : ""}" style="--h:${max ? (v / max) * 100 : 0}%;--i:${i}">
-        <span class="bar-track"><span class="bar-fill">${i === c.busiestMonth.index ? `<b>${fmt(v)}</b>` : ""}</span></span>
+        <span class="bar-track"><span class="bar-fill"></span>${i === c.busiestMonth.index ? `<b>${fmt(v)}</b>` : ""}</span>
         <span class="bar-label">${MONTHS_SHORT[i]}</span>
       </div>`,
     )
@@ -283,7 +283,7 @@ const progress = [...app.querySelectorAll(".progress span")];
 const announcer = app.querySelector("#announcer");
 const navPrev = app.querySelector(".nav-prev");
 const navNext = app.querySelector(".nav-next");
-let index = 0;
+let index = -1;
 
 function countUp(el) {
   const target = Number(el.dataset.count);
@@ -306,7 +306,11 @@ function countUp(el) {
 }
 
 function show(i) {
-  index = Math.max(0, Math.min(slides.length - 1, i));
+  // Déjà sur cette slide (début ou fin atteint) : on ne touche à rien,
+  // pour garder le scroll, le message de statut et les chiffres.
+  const target = Math.max(0, Math.min(slides.length - 1, i));
+  if (target === index) return;
+  index = target;
   sections.forEach((s, n) => {
     s.hidden = n !== index;
     s.classList.toggle("is-active", n === index);
@@ -377,8 +381,8 @@ document.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("hashchange", () => {
-  const n = parseInt(location.hash.slice(1), 10);
-  if (n && n - 1 !== index) show(n - 1);
+  const n = parseInt(location.hash.slice(1), 10) || 1;
+  show(n - 1);
 });
 
 app.addEventListener("click", async (e) => {

@@ -28,7 +28,7 @@ html, body {
   --base: #c6ff3d; --c1: #00e5a0; --c2: #fff35c; --c3: #3dd6ff; --fg: #0b0b0b; --accent: #2f1bff; --on-fg: #c6ff3d;
 }
 .theme-commits, body[data-theme="commits"] {
-  --base: #2a1bff; --c1: #8a2bff; --c2: #ff3dbb; --c3: #00b4ff; --fg: #fff; --accent: #d4ff3d; --on-fg: #2a1bff;
+  --base: #2a1bff; --c1: #6a1fe0; --c2: #b0158a; --c3: #1a5fd6; --fg: #fff; --accent: #d4ff3d; --on-fg: #2a1bff;
 }
 .theme-month, body[data-theme="month"] {
   --base: #ff2d87; --c1: #ff8a00; --c2: #ffd21f; --c3: #ff6ad5; --fg: #14000a; --accent: #14000a; --on-fg: #ff2d87;
@@ -46,7 +46,7 @@ html, body {
   --base: #ffd51f; --c1: #ff9f1a; --c2: #ff5fa2; --c3: #fff35c; --fg: #111; --accent: #111; --on-fg: #ffd51f;
 }
 .theme-stars, body[data-theme="stars"] {
-  --base: #c81925; --c1: #ff3d6e; --c2: #6a00ff; --c3: #ff7a1a; --fg: #fff; --accent: #ffd51f; --on-fg: #c81925;
+  --base: #c81925; --c1: #a5103f; --c2: #4a00b8; --c3: #a3141f; --fg: #fff; --accent: #ffd51f; --on-fg: #c81925;
 }
 .theme-summary, body[data-theme="summary"] {
   --base: #12062b; --c1: #2f3cff; --c2: #ff2d87; --c3: #00b98a; --fg: #fff; --accent: #c6ff3d; --on-fg: #12062b;
@@ -139,6 +139,8 @@ body { transition: background-color 0.5s ease; }
   isolation: isolate;
 }
 .slide[hidden] { display: none; }
+/* Dernière slide : un tap à droite ne fait rien, pas de curseur de lien */
+.slide.theme-summary { cursor: default; }
 .slide:focus { outline: none; }
 
 /* Fond vivant : taches de couleur qui dérivent, grain, mot géant qui défile */
@@ -288,7 +290,7 @@ body { transition: background-color 0.5s ease; }
   justify-items: center;
   gap: 8px;
 }
-.bar-track { width: 100%; display: flex; align-items: flex-end; }
+.bar-track { position: relative; width: 100%; display: flex; align-items: flex-end; }
 .bar-fill {
   position: relative;
   width: 100%;
@@ -298,11 +300,12 @@ body { transition: background-color 0.5s ease; }
   transform-origin: bottom;
 }
 .bar.is-top .bar-fill { background: var(--fg); }
-.bar-fill b {
+/* Label hors de .bar-fill pour ne pas être étiré par grow-y */
+.bar-track b {
   position: absolute;
-  bottom: 100%;
+  bottom: calc(max(var(--h), 4px) + 0.35rem);
   left: 50%;
-  translate: -50% -0.35rem;
+  translate: -50% 0;
   font-size: clamp(0.8rem, 2.6vw, 1rem);
   font-weight: 800;
 }
@@ -483,7 +486,7 @@ body { transition: background-color 0.5s ease; }
   .slide.is-active .star { animation: star-in 1s 0.35s var(--ease-pop) both, spin 24s 1.4s linear infinite; }
 
   .slide.is-active .bar-fill { animation: grow-y 0.8s calc(0.45s + var(--i) * 45ms) var(--ease-pop) both; }
-  .slide.is-active .bar-fill b { animation: fade 0.4s 1.2s both; }
+  .slide.is-active .bar-track b { animation: fade 0.4s 1.2s both; }
   .slide.is-active .dots i { animation: dot 0.45s calc(0.5s + var(--i) * 35ms) var(--ease-pop) both; }
   .slide.is-active .lang-bar span { animation: grow-x 0.9s calc(0.55s + var(--i) * 90ms) var(--ease-out) both; }
   .slide.is-active .rank li { animation: from-left 0.6s calc(0.55s + var(--i) * 80ms) var(--ease-out) both; }
